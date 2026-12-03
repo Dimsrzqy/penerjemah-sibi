@@ -12,11 +12,16 @@ const bytes = manifest.weights.reduce((total, weight) =>
     total + weight.shape.reduce((size, dimension) => size * dimension, 1) * 4, 0);
 const runner = read('public/js/graph-gru.js');
 const labels = JSON.parse(read('public/models/label_map.json'));
+const metadata = JSON.parse(read('public/models/metadata.json'));
 
 assert.deepEqual(input, [-1, 30, 126]);
 assert.deepEqual(output, [-1, 60]);
 assert.equal(bytes, statSync(new URL(`public/models/${manifest.paths[0]}`, root)).size);
 assert.deepEqual(Object.values(labels).sort((a, b) => a - b), Array.from({ length: 60 }, (_, index) => index));
+assert.deepEqual(metadata.labels, Object.keys(labels).sort((a, b) => labels[a] - labels[b]));
+assert.equal(metadata.sequence_length, 30);
+assert.equal(metadata.feature_dimension, 126);
+assert.equal(metadata.window_seconds, 2.55);
 assert.equal(labels.Sabtu, 44);
 const landmarks = Array.from({ length: 21 }, (_, index) => ({ x: 0.4 + index * 0.01, y: 0.3 + index * 0.02, z: index * 0.03 }));
 const extract = runInNewContext(`${runner}; extractSibiLandmarks`);
@@ -34,9 +39,18 @@ for (const name of ['gru_1/while/gru_cell_1/Cast/ReadVariableOp', 'gru_1_2/while
 }
 for (const page of ['penerjemah', 'quiz']) {
     assert.match(read(`public/js/${page}.js`), /let modelUrl = '\/models\/model\.json'/);
-    assert.match(read(`public/js/${page}.js`), /while \(seq\.length < (?:SEQUENCE_LENGTH|targetSeqLen)\) seq\.unshift\(seq\[0\]\)/);
+    assert.match(read(`public/js/${page}.js`), /SEQUENCE_SAMPLE_INTERVAL_MS = 2550 \/ \(SEQUENCE_LENGTH - 1\)/);
+    assert.match(read(`public/js/${page}.js`), /sequenceBuffer\.push\(hasHands[\s\S]*emptyFeatureFrame\(\)\)/);
+    assert.match(read(`public/js/${page}.js`), /sequenceBuffer\.length === SEQUENCE_LENGTH/);
+    assert.match(read(`public/js/${page}.js`), /const scale = Math\.min\(480 \/ video\.videoWidth, 480 \/ video\.videoHeight, 1\)/);
+    assert.match(read(`public/js/${page}.js`), /MIN_HAND_SAMPLES = 12/);
+    assert.match(read(`public/js/${page}.js`), /sequenceHandPresence\.filter\(Boolean\)\.length >= MIN_HAND_SAMPLES/);
+    assert.match(read(`public/js/${page}.js`), /sequenceBuffer = Array\.from\(\{ length: SEQUENCE_LENGTH \}, emptyFeatureFrame\)/);
     assert.match(read(`resources/views/${page}.blade.php`), /js\/graph-gru\.js/);
 }
+assert.doesNotMatch(read('public/js/penerjemah.js'), /while \(seq\.length < SEQUENCE_LENGTH\) seq\.unshift\(seq\[0\]\)/);
+assert.match(read('public/js/quiz.js'), /modelComplexity: 1/);
+assert.match(read('public/js/quiz.js'), /featureDimension = '126'/);
 assert.match(read('public/js/penerjemah.js'), /!toggleAutoType \|\| toggleAutoType\.checked/);
 assert.match(read('public/js/penerjemah.js'), /completeSequence && \(!toggleAutoType/);
 assert.match(read('public/js/quiz.js'), /maxProb >= confidenceThreshold && sequenceBuffer\.length === SEQUENCE_LENGTH/);

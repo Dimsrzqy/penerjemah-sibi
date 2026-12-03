@@ -8,13 +8,15 @@ Aplikasi Penerjemah SIBI mendukung format model TensorFlow.js:
 1. **Model Layers / Graph Model Standar (TensorFlow.js)**:
    - File utama: `model.json`
    - File bobot: `group1-shard1of1.bin` (atau beberapa file `.bin`)
-   - File label metadata (opsional): `metadata.json` (berisi daftar nama kelas/isyarat)
+   - Label kelas: `label_map.json`
+   - Kontrak input: `metadata.json`
 
    *Lokasi penyimpanan default*:
    ```
-   public/models/sibi_model/model.json
-   public/models/sibi_model/metadata.json
-   public/models/sibi_model/group1-shard1of1.bin
+   public/models/model.json
+   public/models/group1-shard1of1.bin
+   public/models/label_map.json
+   public/models/metadata.json
    ```
 
 2. **Model Teachable Machine (Google)**:
@@ -23,8 +25,10 @@ Aplikasi Penerjemah SIBI mendukung format model TensorFlow.js:
 ---
 
 ### Cara Menggunakan Model Anda Sendiri:
-1. Letakkan file model Anda di folder `public/models/sibi_model/`.
+1. Model aktif dimuat dari `/models/model.json`.
 2. Buka halaman **Penerjemah** di browser.
 3. Klik tombol **"Pengaturan Model" (ikon gear)** di halaman penerjemah.
-4. Pilih sumber model lokal `/models/sibi_model/model.json` atau masukkan URL model Teachable Machine Anda.
+4. Pilih sumber model lokal `/models/model.json` atau masukkan URL model lain yang sesuai dengan bentuk input aplikasi.
 5. Klik **"Muat Model"** dan aktifkan kamera.
+
+Ekspor dari `trainging model/convert_to_tfjs.py` memperbarui model, label, dan metadata aktif di folder ini.

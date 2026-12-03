@@ -175,8 +175,13 @@ document.addEventListener('DOMContentLoaded', () => {
         'PINTAR', 'PULANG', 'RABU', 'SABAR', 'SABTU', 'SAKIT', 'SAMPAI JUMPA', 'SAYA', 'SEKOLAH', 'SELAMAT',
         'SELASA', 'SEMESTER', 'SENANG', 'SENIN', 'SIANG', 'SIAPA', 'SORE', 'TERIMAKASIH', 'TINGGAL', 'UMUR'
     ];
-    let sequenceBuffer = [];
     const SEQUENCE_LENGTH = 30;
+    const MIN_HAND_SAMPLES = 12;
+    const emptyFeatureFrame = () => new Array(126).fill(0);
+    let sequenceBuffer = Array.from({ length: SEQUENCE_LENGTH }, emptyFeatureFrame);
+    let sequenceHandPresence = Array(SEQUENCE_LENGTH).fill(false);
+    const SEQUENCE_SAMPLE_INTERVAL_MS = 2550 / (SEQUENCE_LENGTH - 1);
+    let lastSequenceSampleTime = 0;
 
     // Inference Throttler
     let lastInferTime = 0;
@@ -186,7 +191,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // Offscreen Processing Canvas untuk ekstraksi cepat
     let procCanvas = document.createElement('canvas');
     let procCtx = procCanvas.getContext('2d', { willReadFrequently: true });
-    procCanvas.width = 360;
+    procCanvas.width = 480;
     procCanvas.height = 270;
 
     // ----------------------------------------------------
@@ -740,7 +745,8 @@ document.addEventListener('DOMContentLoaded', () => {
     // ----------------------------------------------------
     function loadQuestion(index) {
         isQuestionCompleted = false;
-        sequenceBuffer = [];
+        sequenceBuffer = Array.from({ length: SEQUENCE_LENGTH }, emptyFeatureFrame);
+        sequenceHandPresence = Array(SEQUENCE_LENGTH).fill(false);
         holdFrames = 0;
         if (btnNextQuestion) btnNextQuestion.classList.add('hidden');
         if (btnSimulateMatch) btnSimulateMatch.classList.remove('hidden');
@@ -1012,7 +1018,8 @@ document.addEventListener('DOMContentLoaded', () => {
         currentSubWordIndex++;
 
         // Reset buffer dan hold frames agar kata berikutnya dimulai dengan rekaman gerakan bersih
-        sequenceBuffer = [];
+        sequenceBuffer = Array.from({ length: SEQUENCE_LENGTH }, emptyFeatureFrame);
+        sequenceHandPresence = Array(SEQUENCE_LENGTH).fill(false);
         holdFrames = 0;
         lastInferTime = performance.now() + 600;
 
@@ -1353,6 +1360,11 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function onModelLoaded() {
+        const inputShape = tfModel.inputs?.[0]?.shape;
+        if (inputShape?.length === 3 && inputShape[2] === 126) {
+            featureDimension = '126';
+            if (landmarkDimSelect) landmarkDimSelect.value = featureDimension;
+        }
         if (aiModelStatus) aiModelStatus.textContent = 'Model TFJS Siap';
         if (aiModelDot) aiModelDot.className = 'w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse';
 
@@ -1471,7 +1483,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
             handsDetector.setOptions({
                 maxNumHands: 2,
-                modelComplexity: 0, // 0 = Lite (Cepat & Ringan)
+                modelComplexity: 1,
                 minDetectionConfidence: 0.5,
                 minTrackingConfidence: 0.5
             });
@@ -1499,6 +1511,20 @@ document.addEventListener('DOMContentLoaded', () => {
             handCountText.textContent = hasHands ? `${results.multiHandLandmarks.length} Tangan Terdeteksi` : '0 Tangan';
         }
 
+        const sampleTime = performance.now();
+        if (sampleTime - lastSequenceSampleTime >= SEQUENCE_SAMPLE_INTERVAL_MS) {
+            lastSequenceSampleTime = sampleTime;
+            handLostFrames = hasHands ? 0 : handLostFrames + 1;
+            sequenceBuffer.push(hasHands
+                ? extractLandmarkFeatures(results.multiHandLandmarks, results.multiHandedness)
+                : emptyFeatureFrame());
+            sequenceHandPresence.push(Boolean(hasHands));
+            if (sequenceBuffer.length > SEQUENCE_LENGTH) {
+                sequenceBuffer.shift();
+                sequenceHandPresence.shift();
+            }
+        }
+
         if (hasHands) {
             // Pergerakan tangan pengguna di depan kamera mereset timer inaktivitas
             if (Date.now() - lastActivityTime > 2000) {
@@ -1523,18 +1549,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
             }
 
-            handLostFrames = 0;
-            // Ekstraksi fitur landmark koordinat tangan
-            const features = extractLandmarkFeatures(results.multiHandLandmarks, results.multiHandedness);
-
-            // Selalu tambahkan ke sequence buffer untuk menjaga kontinuitas waktu gerakan
-            sequenceBuffer.push(features);
-            if (sequenceBuffer.length > SEQUENCE_LENGTH) {
-                sequenceBuffer.shift();
-            }
-
             // Verifikasi menggunakan Model Deep Learning (Asinkronus & Throttled agar 30+ FPS)
-            if (tfModel && sequenceBuffer.length > 0 && !isQuestionCompleted) {
+            if (tfModel && sequenceBuffer.length === SEQUENCE_LENGTH && sequenceHandPresence.filter(Boolean).length >= MIN_HAND_SAMPLES && !isQuestionCompleted) {
                 const nowTime = performance.now();
                 if (!isInferring && (nowTime - lastInferTime >= INFER_INTERVAL_MS)) {
                     lastInferTime = nowTime;
@@ -1552,10 +1568,10 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (bottomHintText) bottomHintText.textContent = 'Menunggu model TensorFlow.js dimuat (Klik ⚙ jika perlu ubah path model)';
             }
         } else {
-            handLostFrames++;
-            // Ketika tangan benar-benar hilang melampaui toleransi, baru reset sequenceBuffer
+            // Ganti jendela gesture dengan frame nol setelah tangan hilang.
             if (handLostFrames >= HAND_LOST_TOLERANCE) {
-                sequenceBuffer = [];
+                sequenceBuffer = Array.from({ length: SEQUENCE_LENGTH }, emptyFeatureFrame);
+                sequenceHandPresence = Array(SEQUENCE_LENGTH).fill(false);
                 holdFrames = 0;
                 if (holdProgressBar) holdProgressBar.style.width = '0%';
                 if (holdProgressWrapper) holdProgressWrapper.classList.add('hidden');
@@ -1672,6 +1688,10 @@ document.addEventListener('DOMContentLoaded', () => {
             video.srcObject = streamInstance;
             await video.play();
 
+            sequenceBuffer = Array.from({ length: SEQUENCE_LENGTH }, emptyFeatureFrame);
+            sequenceHandPresence = Array(SEQUENCE_LENGTH).fill(false);
+            handLostFrames = 0;
+            lastSequenceSampleTime = performance.now();
             isCameraRunning = true;
             if (video) video.classList.remove('hidden');
             if (skeletonCanvas) skeletonCanvas.classList.remove('hidden');
@@ -1700,6 +1720,13 @@ document.addEventListener('DOMContentLoaded', () => {
             if (handsDetector && video && video.readyState >= 2 && !isProcessingFrame) {
                 isProcessingFrame = true;
                 try {
+                    const scale = Math.min(480 / video.videoWidth, 480 / video.videoHeight, 1);
+                    const width = Math.max(1, Math.round(video.videoWidth * scale));
+                    const height = Math.max(1, Math.round(video.videoHeight * scale));
+                    if (procCanvas.width !== width || procCanvas.height !== height) {
+                        procCanvas.width = width;
+                        procCanvas.height = height;
+                    }
                     procCtx.drawImage(video, 0, 0, procCanvas.width, procCanvas.height);
                     await handsDetector.send({ image: procCanvas });
                 } catch (e) {
