@@ -100,12 +100,17 @@ document.addEventListener('DOMContentLoaded', () => {
         'PINTAR', 'PULANG', 'RABU', 'SABAR', 'SABTU', 'SAKIT', 'SAMPAI JUMPA', 'SAYA', 'SEKOLAH', 'SELAMAT',
         'SELASA', 'SEMESTER', 'SENANG', 'SENIN', 'SIANG', 'SIAPA', 'SORE', 'TERIMAKASIH', 'TINGGAL', 'UMUR'
     ];
-    let sequenceBuffer = [];
     const SEQUENCE_LENGTH = 30;
+    const MIN_HAND_SAMPLES = 12;
+    const emptyFeatureFrame = () => new Array(126).fill(0);
+    let sequenceBuffer = Array.from({ length: SEQUENCE_LENGTH }, emptyFeatureFrame);
+    let sequenceHandPresence = Array(SEQUENCE_LENGTH).fill(false);
+    const SEQUENCE_SAMPLE_INTERVAL_MS = 2550 / (SEQUENCE_LENGTH - 1);
+    let lastSequenceSampleTime = 0;
     
     // Toleransi deteksi tangan hilang sesaat (flicker) agar buffer 30 frame tidak langsung terhapus
     let handLostFrames = 0;
-    const HAND_LOST_TOLERANCE = 8; // ~300ms toleransi sebelum buffer di-reset total
+    const HAND_LOST_TOLERANCE = 8; // ~700 ms sebelum jendela gesture diisi frame nol.
 
     // Inference Throttler
     let lastInferTime = 0;
@@ -231,13 +236,21 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         }
 
-        handLostFrames = hasHands ? 0 : handLostFrames + 1;
-        if (hasHands) {
-            sequenceBuffer.push(extractSibiLandmarks(results.multiHandLandmarks, results.multiHandedness));
-            if (sequenceBuffer.length > SEQUENCE_LENGTH) sequenceBuffer.shift();
+        const sampleTime = performance.now();
+        if (sampleTime - lastSequenceSampleTime >= SEQUENCE_SAMPLE_INTERVAL_MS) {
+            lastSequenceSampleTime = sampleTime;
+            handLostFrames = hasHands ? 0 : handLostFrames + 1;
+            sequenceBuffer.push(hasHands
+                ? extractSibiLandmarks(results.multiHandLandmarks, results.multiHandedness)
+                : emptyFeatureFrame());
+            sequenceHandPresence.push(Boolean(hasHands));
+            if (sequenceBuffer.length > SEQUENCE_LENGTH) {
+                sequenceBuffer.shift();
+                sequenceHandPresence.shift();
+            }
         }
 
-        if (hasHands && tfModel) {
+        if (hasHands && tfModel && sequenceBuffer.length === SEQUENCE_LENGTH && sequenceHandPresence.filter(Boolean).length >= MIN_HAND_SAMPLES) {
             const nowTime = performance.now();
             if (!isInferring && (nowTime - lastInferTime >= INFER_INTERVAL_MS)) {
                 lastInferTime = nowTime;
@@ -258,7 +271,8 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         if (!hasHands && handLostFrames >= HAND_LOST_TOLERANCE) {
-            sequenceBuffer = [];
+            sequenceBuffer = Array.from({ length: SEQUENCE_LENGTH }, emptyFeatureFrame);
+            sequenceHandPresence = Array(SEQUENCE_LENGTH).fill(false);
             if (liveDetectedText) {
                 liveDetectedText.textContent = '—';
                 liveDetectedText.classList.add('text-on-surface-variant/40');
@@ -291,7 +305,6 @@ document.addEventListener('DOMContentLoaded', () => {
         try {
                 const targetFeatLen = 126;
                 const seq = sequenceBuffer.slice(-SEQUENCE_LENGTH);
-                while (seq.length < SEQUENCE_LENGTH) seq.unshift(seq[0]);
                 inputTensor = tf.tensor3d([seq], [1, SEQUENCE_LENGTH, targetFeatLen]);
                 outputTensor = tfModel.executeAsync ? await tfModel.executeAsync(inputTensor) : tfModel.predict(inputTensor);
                 const scores = await outputTensor.data();
@@ -507,6 +520,10 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
             }
 
+            sequenceBuffer = Array.from({ length: SEQUENCE_LENGTH }, emptyFeatureFrame);
+            sequenceHandPresence = Array(SEQUENCE_LENGTH).fill(false);
+            handLostFrames = 0;
+            lastSequenceSampleTime = performance.now();
             isCameraRunning = true;
 
             if (video) video.classList.remove('hidden');
@@ -579,6 +596,13 @@ document.addEventListener('DOMContentLoaded', () => {
             if (handsDetector && video && video.readyState >= 2 && !isProcessingFrame) {
                 isProcessingFrame = true;
                 try {
+                    const scale = Math.min(480 / video.videoWidth, 480 / video.videoHeight, 1);
+                    const width = Math.max(1, Math.round(video.videoWidth * scale));
+                    const height = Math.max(1, Math.round(video.videoHeight * scale));
+                    if (procCanvas.width !== width || procCanvas.height !== height) {
+                        procCanvas.width = width;
+                        procCanvas.height = height;
+                    }
                     procCtx.drawImage(video, 0, 0, procCanvas.width, procCanvas.height);
                     await handsDetector.send({ image: procCanvas });
                 } catch (e) {
