@@ -12,16 +12,16 @@ const bytes = manifest.weights.reduce((total, weight) =>
     total + weight.shape.reduce((size, dimension) => size * dimension, 1) * 4, 0);
 const runner = read('public/js/graph-gru.js');
 const labels = JSON.parse(read('public/models/label_map.json'));
-const metadata = JSON.parse(read('public/models/metadata.json'));
+const metadata = JSON.parse(read('public/models/dataset_metadata.json'));
 
 assert.deepEqual(input, [-1, 30, 126]);
 assert.deepEqual(output, [-1, 60]);
 assert.equal(bytes, statSync(new URL(`public/models/${manifest.paths[0]}`, root)).size);
 assert.deepEqual(Object.values(labels).sort((a, b) => a - b), Array.from({ length: 60 }, (_, index) => index));
-assert.deepEqual(metadata.labels, Object.keys(labels).sort((a, b) => labels[a] - labels[b]));
-assert.equal(metadata.sequence_length, 30);
-assert.equal(metadata.feature_dimension, 126);
+assert.deepEqual([metadata.sequence_length, metadata.feature_dimension], input.slice(1));
 assert.equal(metadata.window_seconds, 2.55);
+assert.deepEqual(metadata.hand_order, ['Left', 'Right']);
+assert.equal(metadata.coordinates, 'wrist_relative');
 assert.equal(labels.Sabtu, 44);
 const landmarks = Array.from({ length: 21 }, (_, index) => ({ x: 0.4 + index * 0.01, y: 0.3 + index * 0.02, z: index * 0.03 }));
 const extract = runInNewContext(`${runner}; extractSibiLandmarks`);

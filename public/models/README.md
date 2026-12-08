@@ -9,14 +9,14 @@ Aplikasi Penerjemah SIBI mendukung format model TensorFlow.js:
    - File utama: `model.json`
    - File bobot: `group1-shard1of1.bin` (atau beberapa file `.bin`)
    - Label kelas: `label_map.json`
-   - Kontrak input: `metadata.json`
+   - Kontrak input ekspor lokal: `dataset_metadata.json`
 
    *Lokasi penyimpanan default*:
    ```
    public/models/model.json
    public/models/group1-shard1of1.bin
    public/models/label_map.json
-   public/models/metadata.json
+   public/models/dataset_metadata.json
    ```
 
 2. **Model Teachable Machine (Google)**:
