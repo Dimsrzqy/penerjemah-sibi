@@ -1,0 +1,10 @@
+{
+  "sequence_length": 30,
+  "feature_dimension": 126,
+  "window_seconds": 2.55,
+  "hand_order": [
+    "Left",
+    "Right"
+  ],
+  "coordinates": "wrist_relative"
+}
